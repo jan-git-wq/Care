@@ -98,7 +98,7 @@ function renderPartialChanges(changes,selected){
  if(currentKnown)$('daily-changes').insertAdjacentHTML('beforeend','<p class="footnote"><strong>Verified written-review star sample:</strong> '+total+' Amazon reviews. Four additional Amazon ratings have unknown stars; Philips and bol are excluded from this current star table. This is not the full all-platform rating distribution.</p>');
  const bol=DATA.check.platforms['bol.com'];
  if(!known&&!currentKnown&&DATA.check.mixed_verification_sample)$('change-summary').innerHTML='<p class="footnote">'+esc(selected==='all'?DATA.check.comparison_scope:DATA.check.platforms[selected].note)+'</p>';
- $('change-note').textContent=known?'Comparable pools: '+keys.join(', ')+'. Newly observed and absent records are compared only with '+fmtDate(changes.yesterday)+'. Absence does not prove deletion. Monday compares with Friday.':selected==='bol.com'?bol.note+' Daily comparison unavailable.':DATA.check.comparison_scope+(currentKnown?' Current known Amazon review stars are shown above; full rating-star totals remain unavailable.':' Current star totals are unavailable. Retained stars are shown separately with their last verification date.');
+ $('change-note').textContent=known?'Comparable pools: '+keys.join(', ')+'. Newly observed and absent records are compared only with '+fmtDate(changes.yesterday)+'. Absence does not prove deletion. Monday compares with Friday.':selected==='bol.com'?bol.note+' Individual-star changes are unavailable.':DATA.check.comparison_scope+(currentKnown?' Current known Amazon review stars are shown above; full rating-star totals remain unavailable.':' Current star totals are unavailable. Retained stars are shown separately with their last verification date.');
 
 }
 
