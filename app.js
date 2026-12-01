@@ -329,6 +329,10 @@ function mentionNote(t){
 
 function render(){
  const rows=filtered(),n=rows.length,total=$('platform').value==='all',selected=$('platform').value;
+ const counts=total?DATA.check.overall:DATA.check.platforms[selected];
+ const writtenCount=counts?.written_count;
+ const ratingCount=counts?.rating_count;
+ const countDate=counts?.cached?' · last verified '+fmtDate(counts.last_verified):'';
  const listed=retainedSample?rows.length:Object.entries(DATA.check.platforms).filter(([name])=>total||name===selected).reduce((sum,[,p])=>sum+(p.written_count||0),0);
  const matches=Object.entries(DATA.check.deduplication||{}).filter(([,m])=>total||DATA.reviews.find(r=>r.key===m.duplicate_of)?.platform===selected);
  const currentMatchIds=new Set(DATA.check.current_duplicate_review_ids||matches.map(([id])=>id));
@@ -339,7 +343,7 @@ function render(){
  if(partialRefresh&&!completeCovered){
  const el=$('review-count-note');
  el.innerHTML=el.innerHTML.replaceAll('today’s total','the retained sample').replaceAll('today’s capture','the last verified capture').replaceAll('Duplicate copy absent today','Duplicate copy absent in the last verified capture').replaceAll('Today: ','Retained sample: ');
- el.innerHTML=el.innerHTML.replace(listed+' listed reviews · '+n+' unique reviews analysed',(total&&DATA.check.overall.written_count?DATA.check.overall.written_count+' source-listed written reviews':n+' captured written reviews')+' · '+n+' unique reviews analysed');
+ el.innerHTML=el.innerHTML.replace(listed+' listed reviews · '+n+' unique reviews analysed',(Number.isInteger(writtenCount)?writtenCount+' source-listed written reviews'+countDate:n+' captured written reviews')+' · '+n+' unique reviews analysed');
  el.innerHTML=el.innerHTML.replace(listed+' listed − '+matchCount+' repeated entries = '+(listed-matchCount)+' unique listed reviews',listed+' reported records include '+matchCount+' known matching entries; newly reported, unread records have not been deduplicated');
  el.insertAdjacentHTML('beforeend','<p class="footnote"><strong>Partial coverage:</strong> '+esc(DATA.check.partial_coverage_note||DATA.check.freshness)+'</p>');
  }
@@ -352,7 +356,7 @@ function render(){
  const screenshot=selected==='Amazon.de'?DATA.check.amazon_screenshot:null;
  const displayMean=screenshot?screenshot.rating.toFixed(1):total?DATA.check.overall.rating.toFixed(2):p?.rating===null?'Unavailable':p?.rating?.toFixed(p.calculated?2:1)||'Unavailable';
  const metrics=[[total?(DATA.check.overall.current_available?(DATA.check.overall.estimated?'Estimated combined rating':'Combined rating') :DATA.check.overall.estimated?'Last verified combined estimate':'Last verified combined rating'):screenshot?'Amazon screenshot rating':p?.cached?'Last verified platform rating':p?.calculated?'Calculated platform average':'Platform rating',displayMean,displayMean==='Unavailable'?'':' / 5',total?DATA.check.overall.reason:screenshot?screenshot.rating_count+' global ratings · supplied '+fmtDate(screenshot.recorded_at.slice(0,10))+' · listing ID not visible':p?.rating===null?(p?.cached?'Last verified '+fmtDate(p.last_verified)+': no ratings. Current status unavailable.':'No ratings at last verified check'):p?.calculated?'Calculated from '+p.rating_count+' unique individual stars; '+(p.cached?'last verified ':'checked ')+fmtDate(p.last_verified||DATA.date)+'.':'Displayed score '+(p?.cached?'last verified ':'checked ')+fmtDate(p?.last_verified||DATA.date)],
- ['Unique reviews analysed',n,'',(total&&DATA.check.overall.written_count?DATA.check.overall.written_count+' source-listed written reviews; '+n+' captured unique texts':listed+' captured written reviews')+(matchCount?' · '+matchCount+' matching entries counted once':'')+(partialRefresh&&!completeCovered?' · retained sample; additional current reviews not fully accessible.':' · captured texts and stars verified')],
+ ['Total written reviews',writtenCount??'Unavailable','',n+' unique reviews analysed for themes'+(Number.isInteger(ratingCount)?' · '+ratingCount+' ratings':'')+countDate],
  ['Known ratings of 4–5 stars',rated.length?Math.round(high/rated.length*100)+'%':'Unavailable','',rated.length?high+' of '+rated.length+' known ratings'+(partialRefresh&&!completeCovered?' · verification dates vary; incomplete current coverage':' · verified '+fmtDate(DATA.date)):'No ratings'],
  ['Promotion / Vine',n?Math.round(incentivized/n*100)+'%':'Unavailable','',n?incentivized+' of '+n+' captured texts labelled; '+rewarded+' separate review-reward disclosures':'No written reviews']];
  $('overview').innerHTML=metrics.map(([l,v,s,note])=>`<article class="metric"><div class="metric-label">${l==='Combined rating'&&!total?'Platform rating':l}</div><div class="metric-value">${v==='Unavailable'?'<span class="unavailable-value">Unavailable</span>':v}<small>${s}</small></div><div class="metric-note">${note}</div></article>`).join('');
@@ -399,7 +403,7 @@ if(DATA.check.amazon_live){
  }).join('');
  const bolStars=DATA.ratingHistory[DATA.date]?.['bol.com']?.reported_star_counts;
  const bolNote=bolStars?'<p class="footnote">bol.com review counts by star · '+[5,4,3,2,1].map(star=>star+'★ '+bolStars[star]).join(' · ')+'</p>':'';
- $('platform-cards').insertAdjacentHTML('beforebegin','<div class="table-scroll"><table aria-label="Storefront scores, ratings and written reviews"><thead><tr><th>Storefront</th><th>Displayed score</th><th>Ratings</th><th>Written reviews</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+bolNote+'<p class="footnote">Each shared pool is counted once. The Amazon SKU cards below show the last verified variant samples.</p>');
+ $('platform-cards').insertAdjacentHTML('beforebegin','<div class="table-scroll"><table aria-label="Storefront scores, ratings and written reviews"><thead><tr><th>Storefront</th><th>Displayed score</th><th>Ratings</th><th>Written reviews</th></tr></thead><tbody>'+rows+'</tbody><tfoot><tr><th scope="row">Total</th><td>—</td><td>'+(DATA.check.overall.rating_count??'Unavailable')+'</td><td><strong>'+(DATA.check.overall.written_count??'Unavailable')+'</strong></td></tr></tfoot></table></div>'+bolNote+'<p class="footnote">Each shared pool is counted once. The Amazon SKU cards below show the last verified variant samples.</p>');
 }else if(DATA.check.amazon_screenshot){
  const observation=DATA.check.amazon_screenshot;
  const shares=[5,4,3,2,1].map(s=>s+'★ '+observation.percent_by_star[s]+'%').join(' · ');
