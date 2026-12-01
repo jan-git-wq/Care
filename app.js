@@ -79,6 +79,29 @@ function renderChanges(changes,selected){
 }
 
 
+function amazonDistributionTable(amazon){
+ const stars=[5,4,3,2,1], count=amazon.rating_count, written=amazon.written_count;
+ const rows=stars.map(star=>({star,share:amazon.percent_by_star?.[star],reviews:amazon.written_by_star?.[star],only:0}));
+ const knownWritten=rows.every(r=>Number.isSafeInteger(r.reviews)&&r.reviews>=0);
+ const knownShares=rows.every(r=>Number.isFinite(r.share)&&r.share>=0&&r.share<=100);
+ const canEstimate=knownWritten&&knownShares&&Number.isSafeInteger(count)&&count>0&&Number.isSafeInteger(written)&&written>=0&&written<=count&&rows.reduce((sum,r)=>sum+r.reviews,0)===written&&Math.abs(rows.reduce((sum,r)=>sum+r.share,0)-100)<=2.5;
+ if(!canEstimate)return '<p>Insufficient data to estimate the distribution of ratings without a written review.</p>';
+ const ratingOnly=count-written;
+ // Adding one to the largest remaining deficit minimizes squared deviations from the percentage targets.
+ for(let i=0;i<ratingOnly;i++){
+  const deficit=r=>count*r.share/100-r.reviews-r.only;
+  const next=rows.reduce((best,r)=>deficit(r)>deficit(best)?r:best);
+  next.only++;
+ }
+ const reviewPoints=rows.reduce((sum,r)=>sum+r.star*r.reviews,0);
+ const onlyPoints=rows.reduce((sum,r)=>sum+r.star*r.only,0);
+ const average=(points,n)=>n?(points/n).toFixed(2):'—';
+ const negative=rows.filter(r=>r.star<=2).reduce((sum,r)=>sum+r.only,0);
+ const body=rows.map(r=>'<tr><th scope="row">'+r.star+' ★</th><td>'+r.share+'%</td><td>'+r.reviews+'</td><td>'+r.only+'</td><td>'+ (r.reviews+r.only)+'</td></tr>').join('');
+ const takeaway=ratingOnly?'<p><strong>Estimated low ratings.</strong> '+negative+' of the '+ratingOnly+' ratings without a written review fall at one or two stars in this estimate.</p>':'';
+ return '<h3>Amazon.de · Estimated overall rating distribution</h3><p class="footnote">SCD861/26 and SCD871/26 share this rating pool.</p><div class="table-scroll"><table aria-label="Estimated Amazon rating distribution"><thead><tr><th scope="col">Star rating</th><th scope="col">Amazon share</th><th scope="col">Written reviews</th><th scope="col">Ratings only (est.)</th><th scope="col">Total (est.)</th></tr></thead><tbody>'+body+'</tbody><tfoot><tr><th scope="row">Total</th><td>—</td><td>'+written+'</td><td>'+ratingOnly+'</td><td>'+count+'</td></tr><tr><th scope="row">Average / 5</th><td>—</td><td>'+average(reviewPoints,written)+'</td><td>'+average(onlyPoints,ratingOnly)+'</td><td>'+average(reviewPoints+onlyPoints,count)+'</td></tr></tfoot></table></div>'+takeaway+'<p class="footnote">The written-review counts come from Amazon’s star filters. We allocate the remaining ratings to fit Amazon’s displayed percentages as closely as possible while preserving those counts. The averages in the table are arithmetic means. Amazon displays a weighted score of '+amazon.rating+'/5.</p>';
+}
+
 function renderPartialChanges(changes,selected){
  const current=DATA.ratingHistory[DATA.date]||{},previous=DATA.ratingHistory[changes.yesterday]||{},signed=n=>n>0?'+'+n:String(n);
  const groups=changes.groups.filter(g=>g.comparable),keys=groups.map(g=>g.name),known=keys.length>0;
@@ -98,11 +121,9 @@ function renderPartialChanges(changes,selected){
  if(currentKnown)$('daily-changes').insertAdjacentHTML('beforeend','<p class="footnote"><strong>Verified written-review star sample:</strong> '+total+' Amazon reviews. Four additional Amazon ratings have unknown stars; Philips and bol are excluded from this current star table. This is not the full all-platform rating distribution.</p>');
  const amazon=DATA.check.amazon_live;
  if(amazon && (selected==='all' || selected==='Amazon.de')){
-  const stars=[5,4,3,2,1];
-  const table='<h3>Amazon.de · SCD861/26 and SCD871/26 combined</h3><div class="table-scroll"><table><thead><tr><th>Stars</th><th>Share of '+amazon.rating_count+' global ratings</th><th>Count among '+amazon.written_count+' written reviews</th></tr></thead><tbody>'+stars.map(star=>'<tr><th>'+star+' ★</th><td>'+amazon.percent_by_star[star]+'%</td><td>'+amazon.written_by_star[star]+'</td></tr>').join('')+'</tbody></table></div>';
-  $('daily-changes').innerHTML=(selected==='all'?'<p class="footnote">Exact combined counts by star are unavailable across the three storefronts.</p>':'')+table;
+  $('daily-changes').innerHTML=amazonDistributionTable(amazon);
   $('change-summary').textContent=amazon.rating+'/5 on Amazon.de · '+amazon.rating_count+' global ratings';
-  $('change-note').textContent='Amazon displays rounded percentages for all ratings. The counts come from the written-review filters. '+amazon.rating_only+' ratings have no written review. Star changes since '+fmtDate(changes.yesterday)+' are unavailable.';
+  $('change-note').textContent=(selected==='all'?'Exact combined counts by star are unavailable across the three storefronts. ':'')+'Amazon star changes since '+fmtDate(changes.yesterday)+' are unavailable.';
   return;
  }
  const bol=DATA.check.platforms['bol.com'];
