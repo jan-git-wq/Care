@@ -119,6 +119,14 @@ function renderPartialChanges(changes,selected){
  $('daily-changes').innerHTML='<div class="table-scroll distribution-comparison"><table aria-label="Rating distribution and count changes"><thead><tr><th>Star</th><th>Today’s distribution</th><th>Previous weekday</th><th>Newly observed</th><th>Absent today</th>'+(hasRecovered?'<th>Recovered older</th>':'')+'<th>Net change</th><th>Today total</th></tr></thead><tbody>'+rows.map(r=>'<tr><th>'+r.star+' ★</th><td>'+(!currentKnown?'Unavailable':!total?'No ratings':'<div class="distribution-cell"><div class="distribution-track"><i style="width:'+r.today/total*100+'%"></i></div><span>'+(r.today/total*100).toFixed(1)+'%</span></div>')+'</td><td>'+value(r.before)+'</td><td>'+value(signed(r.added))+'</td><td>'+value(r.absent?'-'+r.absent:0)+'</td>'+(hasRecovered?'<td>'+value(signed(r.recovered))+'</td>':'')+'<td>'+value(signed(r.net))+'</td><td class="today-count">'+(currentKnown?r.today:'Unavailable')+'</td></tr>').join('')+'</tbody></table></div>';
  if(!currentKnown){const refs=changes.groups.map(g=>current[g.name]?.cached_star_breakdown).filter(Boolean);if(refs.length){const dates=[...new Set(refs.map(r=>r.last_verified_date))].map(fmtDate).join(', ');const counts=[5,4,3,2,1].map(s=>refs.reduce((n,r)=>n+(r.histogram[s]||0),0));$('daily-changes').insertAdjacentHTML('beforeend','<p class="footnote"><strong>Cached star distribution — last verified '+dates+':</strong> '+counts.map((n,i)=>(5-i)+'★ '+n).join(' · ')+'. These are retained counts, not today’s totals.</p>');}}
  if(currentKnown)$('daily-changes').insertAdjacentHTML('beforeend','<p class="footnote"><strong>Verified written-review star sample:</strong> '+total+' Amazon reviews. Four additional Amazon ratings have unknown stars; Philips and bol are excluded from this current star table. This is not the full all-platform rating distribution.</p>');
+ const bolDistribution=current['bol.com']?.reported_star_counts;
+ if(selected==='bol.com' && bolDistribution){
+  const bol=DATA.check.platforms['bol.com'];
+  $('change-summary').textContent=bol.rating+'/5 from '+bol.written_count+' reviews';
+  $('daily-changes').innerHTML='<div class="table-scroll"><table aria-label="Reported bol.com star counts"><thead><tr><th>Stars</th><th>Reviews</th></tr></thead><tbody>'+[5,4,3,2,1].map(star=>'<tr><th scope="row">'+star+' ★</th><td>'+bolDistribution[star]+'</td></tr>').join('')+'</tbody></table></div>';
+  $('change-note').textContent='Source: bol.com review summary supplied on '+fmtDate(DATA.date)+'. The previous weekday’s counts by star are unavailable.';
+  return;
+ }
  const amazon=DATA.check.amazon_live;
  if(amazon && (selected==='all' || selected==='Amazon.de')){
   $('daily-changes').innerHTML=amazonDistributionTable(amazon);
@@ -172,6 +180,11 @@ function ratingTrend(data,platform,range='week'){
   if(screenshot&&screenshot.recorded_at.slice(0,10)===date&&(platform==='Amazon.de'||platform==='all')){
     reported.push({platform:'Amazon.de (screenshot)',average:screenshot.rating,count:screenshot.rating_count});
     if(platform==='Amazon.de'){points.push({date,stars:histogram,knownStarCount:stars.reduce((n,s)=>n+histogram[s],0),retainedOnly:true,partialStars:true,total:null,average:null,unknownStarCount:null,cached,starCached:cached,reported,estimated:false,coverageChanged,scope:active});continue;}
+  }
+  const bol=history[date]?.['bol.com'];
+  if(platform==='bol.com' && bol?.reported_star_counts){
+   points.push({date,stars:bol.reported_star_counts,total:bol.rating_count,knownStarCount:bol.rating_count,unknownStarCount:0,average:null,reported:[{platform,average:bol.displayed_average,count:bol.rating_count}],cached:[],starCached:[],estimated:false,coverageChanged,scope:active});
+   continue;
   }
   const live=data.check_history?.[date]?.amazon_live;
   if(live && (platform==='Amazon.de'||platform==='all')){
@@ -378,8 +391,15 @@ $('platform-cards').innerHTML=[
  return '<article class="platform-card"'+(sku?' data-sku="'+sku+'"':'')+'><div class="platform-top"><div><h3>'+name+'</h3>'+(sku?'<div class="platform-sku">'+sku+'</div>':'')+'</div><span class="badge">'+(p.observed?'OBSERVED ':p.cached?'CACHED ':'CHECKED ')+esc(fmtDate(p.last_verified||DATA.date))+'</span></div><div class="platform-score">'+rating+(p.rating?'<small> / 5'+(p.calculated?' · calculated':'')+'</small>':'')+'</div><p>'+(sku?p.written_count+' known review stars; total ratings by SKU unavailable':(p.rating_count??'Unavailable')+(p.count_verified===false?' observed ratings (unreconciled)':' ratings'))+' · '+(p.written_count??'Unavailable')+' written reviews · '+p.readable_today+(p.cached&&p.readable_today?' read from cached page':' read today')+'</p><div class="platform-bottom"><span>'+esc(p.note)+'</span><a href="'+url+'" target="_blank" rel="noopener" aria-label="View '+name+(sku?' '+sku:'')+' source">View source</a></div></article>';
 }).join('');
 if(DATA.check.amazon_live){
- const live=DATA.check.amazon_live;
- $('platform-cards').insertAdjacentHTML('beforebegin','<aside class="notice"><div><strong>Amazon.de · '+live.rating+'/5 from '+live.rating_count+' global ratings</strong><p>'+live.written_count+' written reviews across SCD861/26 and SCD871/26. Both listings share this rating. The SKU cards below show the last verified variant samples.</p></div></aside>');
+ const platformNames=['Amazon.de','bol.com','Philips.de'];
+ const rows=platformNames.map(name=>{
+  const p=DATA.check.platforms[name];
+  const score=Number.isFinite(p.rating)?p.rating.toFixed(1)+'/5':'Unavailable';
+  return '<tr><th scope="row">'+esc(name)+'</th><td>'+score+'</td><td>'+(p.rating_count??'Unavailable')+'</td><td>'+(p.written_count??'Unavailable')+'</td></tr>';
+ }).join('');
+ const bolStars=DATA.ratingHistory[DATA.date]?.['bol.com']?.reported_star_counts;
+ const bolNote=bolStars?'<p class="footnote">bol.com review counts by star · '+[5,4,3,2,1].map(star=>star+'★ '+bolStars[star]).join(' · ')+'</p>':'';
+ $('platform-cards').insertAdjacentHTML('beforebegin','<div class="table-scroll"><table aria-label="Storefront scores, ratings and written reviews"><thead><tr><th>Storefront</th><th>Displayed score</th><th>Ratings</th><th>Written reviews</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+bolNote+'<p class="footnote">Each shared pool is counted once. The Amazon SKU cards below show the last verified variant samples.</p>');
 }else if(DATA.check.amazon_screenshot){
  const observation=DATA.check.amazon_screenshot;
  const shares=[5,4,3,2,1].map(s=>s+'★ '+observation.percent_by_star[s]+'%').join(' · ');
