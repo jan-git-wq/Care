@@ -119,18 +119,18 @@ function renderPartialChanges(changes,selected){
  $('daily-changes').innerHTML='<div class="table-scroll distribution-comparison"><table aria-label="Rating distribution and count changes"><thead><tr><th>Star</th><th>Today’s distribution</th><th>Previous weekday</th><th>Newly observed</th><th>Absent today</th>'+(hasRecovered?'<th>Recovered older</th>':'')+'<th>Net change</th><th>Today total</th></tr></thead><tbody>'+rows.map(r=>'<tr><th>'+r.star+' ★</th><td>'+(!currentKnown?'Unavailable':!total?'No ratings':'<div class="distribution-cell"><div class="distribution-track"><i style="width:'+r.today/total*100+'%"></i></div><span>'+(r.today/total*100).toFixed(1)+'%</span></div>')+'</td><td>'+value(r.before)+'</td><td>'+value(signed(r.added))+'</td><td>'+value(r.absent?'-'+r.absent:0)+'</td>'+(hasRecovered?'<td>'+value(signed(r.recovered))+'</td>':'')+'<td>'+value(signed(r.net))+'</td><td class="today-count">'+(currentKnown?r.today:'Unavailable')+'</td></tr>').join('')+'</tbody></table></div>';
  if(!currentKnown){const refs=changes.groups.map(g=>current[g.name]?.cached_star_breakdown).filter(Boolean);if(refs.length){const dates=[...new Set(refs.map(r=>r.last_verified_date))].map(fmtDate).join(', ');const counts=[5,4,3,2,1].map(s=>refs.reduce((n,r)=>n+(r.histogram[s]||0),0));$('daily-changes').insertAdjacentHTML('beforeend','<p class="footnote"><strong>Cached star distribution — last verified '+dates+':</strong> '+counts.map((n,i)=>(5-i)+'★ '+n).join(' · ')+'. These are retained counts, not today’s totals.</p>');}}
  if(currentKnown)$('daily-changes').insertAdjacentHTML('beforeend','<p class="footnote"><strong>Verified written-review star sample:</strong> '+total+' Amazon reviews. Four additional Amazon ratings have unknown stars; Philips and bol are excluded from this current star table. This is not the full all-platform rating distribution.</p>');
- const bolDistribution=current['bol.com']?.reported_star_counts;
+ const bolDistribution=current['bol.com']?.reported_star_counts||DATA.check.platforms['bol.com']?.reported_star_counts;
  if(selected==='bol.com' && bolDistribution){
   const bol=DATA.check.platforms['bol.com'];
   $('change-summary').textContent=bol.rating+'/5 from '+bol.written_count+' reviews';
   $('daily-changes').innerHTML='<div class="table-scroll"><table aria-label="Reported bol.com star counts"><thead><tr><th>Stars</th><th>Reviews</th></tr></thead><tbody>'+[5,4,3,2,1].map(star=>'<tr><th scope="row">'+star+' ★</th><td>'+bolDistribution[star]+'</td></tr>').join('')+'</tbody></table></div>';
-  $('change-note').textContent='Source: bol.com review summary supplied on '+fmtDate(DATA.date)+'. The previous weekday’s counts by star are unavailable.';
+  $('change-note').textContent='Source: bol.com review summary supplied on '+fmtDate(bol.last_verified||DATA.date)+'. Daily changes by star are unavailable.';
   return;
  }
- const amazon=DATA.check.amazon_live;
+ const amazon=DATA.check.amazon_live||DATA.check.amazon_cached;
  if(amazon && (selected==='all' || selected==='Amazon.de')){
   $('daily-changes').innerHTML=amazonDistributionTable(amazon);
-  $('change-summary').textContent=amazon.rating+'/5 on Amazon.de · '+amazon.rating_count+' global ratings';
+  $('change-summary').textContent=amazon.rating+'/5 on Amazon.de · '+amazon.rating_count+' global ratings · last verified '+fmtDate(amazon.date);
   $('change-note').textContent=(selected==='all'?'Exact combined counts by star are unavailable across the three storefronts. ':'')+'Amazon star changes since '+fmtDate(changes.yesterday)+' are unavailable.';
   return;
  }
@@ -176,6 +176,12 @@ function ratingTrend(data,platform,range='week'){
   const estimated=!available&&platform==='all'&&active.length>0&&reported.length===active.length&&reported.reduce((n,r)=>n+r.count,0)>0;
   const estimateCount=estimated?reported.reduce((n,r)=>n+r.count,0):null;
   const average=estimated?Math.round(reported.reduce((n,r)=>n+r.average*r.count,0)/estimateCount*100)/100:total?Math.round(stars.reduce((n,s)=>n+s*histogram[s],0)*100/total)/100:null;
+  const daily=data.check_history?.[date];
+  if(daily?.amazon_cached && daily.overall?.current_available===false){
+   const p=daily.platforms[platform],fresh=p&&!p.cached;
+   points.push({date,stars:null,total:fresh?p.rating_count:null,average:null,knownStarCount:null,unknownStarCount:null,reported:fresh?[{platform,average:p.rating,count:p.rating_count}]:[],cached:[],starCached:[],estimated:false,coverageChanged,scope:active});
+   continue;
+  }
   const screenshot=data.check_history?.[date]?.amazon_screenshot;
   if(screenshot&&screenshot.recorded_at.slice(0,10)===date&&(platform==='Amazon.de'||platform==='all')){
     reported.push({platform:'Amazon.de (screenshot)',average:screenshot.rating,count:screenshot.rating_count});
@@ -348,6 +354,11 @@ function render(){
  el.insertAdjacentHTML('beforeend','<p class="footnote"><strong>Partial coverage:</strong> '+esc(DATA.check.partial_coverage_note||DATA.check.freshness)+'</p>');
  }
  if(completeCovered)$('review-count-note').insertAdjacentHTML('beforeend','<p class="footnote">'+esc(DATA.check.partial_coverage_note)+'</p>');
+ if(DATA.check.amazon_cached){
+  const pool=total?DATA.check.overall:DATA.check.platforms[selected];
+  const note=$('review-count-note'),pairs=note.innerHTML.match(/<details>[\s\S]*?<\/details>/)?.[0]||'';
+  note.innerHTML='<h3>'+pool.written_count+' listed written reviews · '+n+' monitor texts analysed</h3><p>Listed count verified '+fmtDate(pool.last_verified)+'. '+esc(DATA.check.partial_coverage_note)+'</p>'+pairs.replace(/<p class="footnote">(?:Retained sample|Today):[\s\S]*?<\/p>/,'').replaceAll('in the last verified capture','at the last full ID check').replaceAll('Both copies observed; counted once','Historical matched pair').replaceAll('Duplicate copy absent today','Historical matched pair');
+ }
  const rated=rows.filter(r=>Number.isInteger(r.stars)),unknown=n-rated.length;
  const high=rated.filter(r=>r.stars>=4).length,incentivized=rows.filter(r=>r.incentive).length,rewarded=rows.filter(r=>r.reward_label).length;
  const freshness=DATA.check.theme_note;
@@ -363,7 +374,7 @@ function render(){
  const changes=dailyChanges(DATA,$('platform').value);
  renderChanges(changes,selected);
  renderTrend();
- $('theme-base').textContent=`${n} coded reviews; ${freshness}`+(DATA.check.theme_comparison_available===false?'':'');
+ $('theme-base').textContent=`${n} monitor reviews analysed across collection dates. ${freshness}`+(DATA.check.theme_comparison_available===false?'':'');
  for(const sentiment of ['positive','negative']){
   let themes=DATA.themes.filter(t=>t.sentiment===sentiment).map(t=>({...t,rows:rows.filter(r=>r[sentiment].includes(t.key))})).filter(t=>t.rows.length).sort((a,b)=>b.rows.length-a.rows.length);
   themes=themes.filter((t,i)=>i<3||t.rows.length===themes[2]?.rows.length);
@@ -394,16 +405,16 @@ $('platform-cards').innerHTML=[
  const rating=p.rating?.toFixed(p.calculated?2:1)||'Unrated';
  return '<article class="platform-card"'+(sku?' data-sku="'+sku+'"':'')+'><div class="platform-top"><div><h3>'+name+'</h3>'+(sku?'<div class="platform-sku">'+sku+'</div>':'')+'</div><span class="badge">'+(p.observed?'OBSERVED ':p.cached?'CACHED ':'CHECKED ')+esc(fmtDate(p.last_verified||DATA.date))+'</span></div><div class="platform-score">'+rating+(p.rating?'<small> / 5'+(p.calculated?' · calculated':'')+'</small>':'')+'</div><p>'+(sku?p.written_count+' known review stars; total ratings by SKU unavailable':(p.rating_count??'Unavailable')+(p.count_verified===false?' observed ratings (unreconciled)':' ratings'))+' · '+(p.written_count??'Unavailable')+' written reviews · '+p.readable_today+(p.cached&&p.readable_today?' read from cached page':' read today')+'</p><div class="platform-bottom"><span>'+esc(p.note)+'</span><a href="'+url+'" target="_blank" rel="noopener" aria-label="View '+name+(sku?' '+sku:'')+' source">View source</a></div></article>';
 }).join('');
-if(DATA.check.amazon_live){
+if(DATA.check.amazon_live||DATA.check.amazon_cached){
  const platformNames=['Amazon.de','bol.com','Philips.de'];
  const rows=platformNames.map(name=>{
   const p=DATA.check.platforms[name];
   const score=Number.isFinite(p.rating)?p.rating.toFixed(1)+'/5':'Unavailable';
-  return '<tr><th scope="row">'+esc(name)+'</th><td>'+score+'</td><td>'+(p.rating_count??'Unavailable')+'</td><td>'+(p.written_count??'Unavailable')+'</td></tr>';
+  return '<tr><th scope="row">'+esc(name)+'<small>'+fmtDate(p.last_verified)+(p.cached?' · cached':' · verified')+'</small></th><td>'+score+'</td><td>'+(p.rating_count??'Unavailable')+'</td><td>'+(p.written_count??'Unavailable')+'</td></tr>';
  }).join('');
  const bolStars=DATA.ratingHistory[DATA.date]?.['bol.com']?.reported_star_counts;
  const bolNote=bolStars?'<p class="footnote">bol.com review counts by star · '+[5,4,3,2,1].map(star=>star+'★ '+bolStars[star]).join(' · ')+'</p>':'';
- $('platform-cards').insertAdjacentHTML('beforebegin','<div class="table-scroll"><table aria-label="Storefront scores, ratings and written reviews"><thead><tr><th>Storefront</th><th>Displayed score</th><th>Ratings</th><th>Written reviews</th></tr></thead><tbody>'+rows+'</tbody><tfoot><tr><th scope="row">Total</th><td>—</td><td>'+(DATA.check.overall.rating_count??'Unavailable')+'</td><td><strong>'+(DATA.check.overall.written_count??'Unavailable')+'</strong></td></tr></tfoot></table></div>'+bolNote+'<p class="footnote">Each shared pool is counted once. The Amazon SKU cards below show the last verified variant samples.</p>');
+ $('platform-cards').insertAdjacentHTML('beforebegin','<div class="table-scroll"><table aria-label="Storefront scores, ratings and written reviews"><thead><tr><th>Storefront</th><th>Displayed score</th><th>Ratings</th><th>Written reviews</th></tr></thead><tbody>'+rows+'</tbody><tfoot><tr><th scope="row">Total · '+fmtDate(DATA.check.overall.last_verified||DATA.date)+'</th><td>—</td><td>'+(DATA.check.overall.rating_count??'Unavailable')+'</td><td><strong>'+(DATA.check.overall.written_count??'Unavailable')+'</strong></td></tr></tfoot></table></div>'+bolNote+'<p class="footnote">Each shared pool is counted once. The Amazon SKU cards below show the last verified variant samples.</p>');
 }else if(DATA.check.amazon_screenshot){
  const observation=DATA.check.amazon_screenshot;
  const shares=[5,4,3,2,1].map(s=>s+'★ '+observation.percent_by_star[s]+'%').join(' · ');
