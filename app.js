@@ -128,7 +128,14 @@ function renderPartialChanges(changes,selected){
   return;
  }
  const amazon=DATA.check.amazon_live||DATA.check.amazon_cached;
- if(amazon && (selected==='all' || selected==='Amazon.de')){
+ if(amazon && selected==='all' && !changes.groups.every(g=>g.rows.every(r=>r.today!==null))){
+  const combined=DATA.check.overall;
+  $('change-summary').textContent=combined.current_available?combined.rating_count+' ratings across the three storefronts':'Combined rating count unavailable';
+  $('daily-changes').innerHTML='<p class="footnote">The full combined distribution by star is unavailable.</p>';
+  $('change-note').textContent='The Amazon.de view shows its written reviews, ratings without a review and estimated distribution by star.';
+  return;
+ }
+ if(amazon && selected==='Amazon.de'){
   $('daily-changes').innerHTML=amazonDistributionTable(amazon);
   $('change-summary').textContent=amazon.rating+'/5 on Amazon.de · '+amazon.rating_count+' global ratings · last verified '+fmtDate(amazon.date);
   $('change-note').textContent=(selected==='all'?'Exact combined counts by star are unavailable across the three storefronts. ':'')+(amazon.previous_written_by_star?'Amazon written-review changes since '+fmtDate(changes.yesterday)+' (5★ to 1★): '+[5,4,3,2,1].map(s=>signed(amazon.written_by_star[s]-amazon.previous_written_by_star[s])).join(', ')+'. All-rating changes by star are unavailable.':'Amazon star changes since '+fmtDate(changes.yesterday)+' are unavailable.');
@@ -232,7 +239,7 @@ function singleDayStarTrend(data,platform,range='week'){
 }
 
 const hiddenTrendStars=new Set();
-function trendLineChart(points,series,{title,average=false,unit='Rating count'}){
+function trendLineChart(points,series,{title,average=false,unit='Rating count',chartId}){
  const width=480,height=200,left=34,right=18,top=24,bottom=34;
  const plotHeight=height-top-bottom,plotWidth=width-left-right;
  const maxValue=average?5:Math.max(1,...points.flatMap(p=>series.map(s=>s.value(p)??0)));
@@ -241,7 +248,7 @@ function trendLineChart(points,series,{title,average=false,unit='Rating count'})
  const minimum=average?1:0;
  const x=i=>left+plotWidth*(points.length===1?.5:i/(points.length-1));
  const y=n=>top+plotHeight-(n-minimum)/(maximum-minimum)*plotHeight;
- const id=average?'average-line':'stars-line';
+ const id=chartId||(average?'average-line':'stars-line');
  let svg='<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-labelledby="'+id+'-title"><title id="'+id+'-title">'+esc(title)+'</title>';
  for(let n=minimum;n<=maximum;n+=tickStep){svg+='<line class="trend-grid" x1="'+left+'" x2="'+(width-right)+'" y1="'+y(n)+'" y2="'+y(n)+'"/><text class="trend-axis" x="'+(left-8)+'" y="'+(y(n)+4)+'" text-anchor="end">'+n+'</text>';}
  svg+='<text class="trend-axis" x="'+left+'" y="12">'+(average?'Average / 5':esc(unit))+'</text>';
@@ -276,9 +283,45 @@ function trendLineChart(points,series,{title,average=false,unit='Rating count'})
  if(!series.some(s=>points.some(p=>s.value(p)!==null)))svg+='<text class="trend-axis" x="'+width/2+'" y="'+height/2+'" text-anchor="middle">No comparable ratings available</text>';
  return svg+'</svg>';
 }
+function amazonVolume(check,date){
+ const live=check?.amazon_live;
+ const platform=check?.platforms?.['Amazon.de'];
+ const fresh=live?.date===date;
+ if(!fresh && (!platform || platform.cached || platform.last_verified!==date || !Number.isInteger(check.sources_checked?.amazon?.shared_count)))return null;
+ const total=fresh?live.rating_count:check.sources_checked.amazon.shared_count;
+ const written=fresh?live.written_count:platform.written_count;
+ if(!Number.isSafeInteger(total)||!Number.isSafeInteger(written)||written<0||total<written)return null;
+ return {written,only:total-written,total};
+}
+
+function renderAmazonVolume(platform,dates){
+ const panel=$('amazon-volume');
+ panel.hidden=platform!=='Amazon.de';
+ if(panel.hidden)return;
+ const history={...DATA.check_history,[DATA.date]:DATA.check};
+ const points=dates.map(({date})=>({date,cached:[],counts:amazonVolume(history[date],date)}));
+ const series=[
+  {key:'written',label:'Written reviews',colour:'#24745e'},
+  {key:'only',label:'Ratings only',colour:'#98621c'},
+  {key:'total',label:'Total ratings',colour:'#49699a'}
+ ].map(s=>({...s,value:p=>p.counts?.[s.key]??null}));
+ const lastDate=Object.keys(history).filter(date=>date<=DATA.date&&amazonVolume(history[date],date)).sort().pop();
+ const last=lastDate&&amazonVolume(history[lastDate],lastDate);
+ const priorDate=lastDate&&previousWeekday(lastDate);
+ const prior=priorDate&&amazonVolume(history[priorDate],priorDate);
+ $('amazon-volume-date').textContent=last?'Verified '+fmtDate(lastDate)+(prior?' · Changes since '+fmtDate(priorDate):''):'No verified shared-pool totals available.';
+ $('amazon-volume-totals').innerHTML=series.map(s=>{
+  const delta=last&&prior?last[s.key]-prior[s.key]:null;
+  return '<div><span class="volume-series-label"><i style="background:'+s.colour+'"></i>'+s.label+'</span><strong>'+ (last?last[s.key]:'—')+'</strong>'+(delta===null?'':'<small>'+(delta>0?'+':'')+delta+'</small>')+'</div>';
+ }).join('');
+ $('amazon-volume-chart').innerHTML=trendLineChart(points,series,{title:'Amazon.de written reviews, ratings only and total ratings by weekday',unit:'Count',chartId:'amazon-volume-line'});
+ $('amazon-volume-history').innerHTML=points.slice().reverse().map(p=>'<tr><th scope="row">'+fmtDate(p.date)+'</th>'+series.map(s=>'<td>'+(s.value(p)??'Unavailable')+'</td>').join('')+'</tr>').join('');
+}
+
 function renderTrend(){
  const platform=$('platform').value,range=$('trend-range').value||'week';
  const trend=ratingTrend(DATA,platform,range),stars=[5,4,3,2,1];
+ renderAmazonVolume(platform,trend.points);
  const single=$('star-trend-mode').value==='single';
  const starTrend=single?singleDayStarTrend(DATA,platform,range):{...trend,points:trend.points.map(p=>({...p,cached:p.starCached||p.cached,evidence:p.retainedOnly?'Retained stars; current total unavailable':p.partialStars?p.knownStarCount+' known stars; '+p.unknownStarCount+' additional ratings have unknown stars. Mixed verification dates; not a complete current distribution.':p.evidence}))};
  const colours={5:'#24745e',4:'#639bcc',3:'#cf9e2f',2:'#cc7750',1:'#a45270'};
@@ -307,7 +350,7 @@ function renderTrend(){
  if(!single&&latest?.retainedOnly)$('star-status').innerHTML='<strong>'+fmtDate(latest.date)+' · '+latest.knownStarCount+' retained known stars; current total unavailable</strong><span>'+stars.map(s=>s+'★ '+latest.stars[s]).join(' · ')+'. Cached evidence: '+esc(latest.cached.join('; '))+'. Unknown stars are excluded; these are not fresh totals or daily changes.</span>';
  if(!single && DATA.check.amazon_live && platform==='all'){
   const live=DATA.check.amazon_live;
-  $('star-status').innerHTML='<strong>'+fmtDate(DATA.date)+' · '+DATA.check.overall.rating_count+' ratings across three storefronts</strong><span>Exact combined counts by star are unavailable. The distribution panel below shows the verified breakdown for '+live.written_count+' Amazon written reviews.</span>';
+  $('star-status').innerHTML='<strong>'+fmtDate(DATA.date)+' · '+DATA.check.overall.rating_count+' ratings across three storefronts</strong><span>Exact combined counts by star are unavailable. Select Amazon.de to explore its review and rating counts.</span>';
  }
  $('trend-legend').innerHTML=stars.map(s=>'<button type="button" data-trend-star="'+s+'" aria-pressed="'+!hiddenTrendStars.has(s)+'" aria-label="Show '+s+'-star rating trend"><i style="background:'+colours[s]+'"></i>'+s+' ★</button>').join('');
  $('review-trend').innerHTML=trendLineChart(starTrend.points,stars.filter(s=>!hiddenTrendStars.has(s)).map(s=>({label:s+'-star ratings',colour:colours[s],value:p=>p.stars?.[s]??null,radius:2+s*.4,dash:s<=3?s+' 3':null,tooltip:(p,value)=>fmtDate(p.date)+' · '+s+'★: '+value+(p.retainedOnly?' · retained known subset; current total/unknown-star count unavailable':p.partialStars?' · known subset ('+p.knownStarCount+'/'+p.total+'); '+p.unknownStarCount+' stars unavailable':'')+(p.cached.length?' · '+p.cached.join('; '):'')+(p.partialStars?' · not a verified daily change':'')})),{title:single?'Single-day review counts by posting date and star rating':'Known accumulated star counts, including labelled cached evidence',unit:single?'Reviews on this date':'Known star counts'});

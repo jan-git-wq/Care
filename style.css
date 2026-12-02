@@ -30,3 +30,14 @@
 
 .review-count-note{margin:24px 0 28px}.review-count-note h3{margin:0 0 8px}.review-count-note p{line-height:1.6}.review-count-note details{margin-top:12px}.review-count-note table{margin-top:16px}
 
+
+.amazon-volume { margin: 0 0 20px; }
+.amazon-volume[hidden] { display: none; }
+.amazon-volume h3 { margin: 0; }
+.amazon-volume-totals { display: flex; flex-wrap: wrap; gap: 14px 36px; margin: 18px 0; }
+.volume-series-label { display: block; font-size: 13px; }
+.volume-series-label i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+.amazon-volume-totals strong { font-size: 26px; font-variant-numeric: tabular-nums; }
+.amazon-volume-totals small { margin-left: 8px; color: var(--muted); }
+#amazon-volume-chart svg { width: 100%; max-height: 270px; }
+
