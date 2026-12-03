@@ -138,7 +138,7 @@ function renderPartialChanges(changes,selected){
  if(amazon && selected==='Amazon.de'){
   $('daily-changes').innerHTML=amazonDistributionTable(amazon);
   $('change-summary').textContent=amazon.rating+'/5 on Amazon.de · '+amazon.rating_count+' global ratings · last verified '+fmtDate(amazon.date);
-  $('change-note').textContent=(selected==='all'?'Exact combined counts by star are unavailable across the three storefronts. ':'')+(amazon.previous_written_by_star?'Amazon written-review changes since '+fmtDate(changes.yesterday)+' (5★ to 1★): '+[5,4,3,2,1].map(s=>signed(amazon.written_by_star[s]-amazon.previous_written_by_star[s])).join(', ')+'. All-rating changes by star are unavailable.':'Amazon star changes since '+fmtDate(changes.yesterday)+' are unavailable.');
+  $('change-note').textContent=(selected==='all'?'Exact combined counts by star are unavailable across the three storefronts. ':'')+(amazon.date===DATA.date&&amazon.previous_written_by_star?'Amazon written-review changes since '+fmtDate(changes.yesterday)+' (5★ to 1★): '+[5,4,3,2,1].map(s=>signed(amazon.written_by_star[s]-amazon.previous_written_by_star[s])).join(', ')+'. All-rating changes by star are unavailable.':'Amazon star changes since '+fmtDate(changes.yesterday)+' are unavailable.');
   return;
  }
  const bol=DATA.check.platforms['bol.com'];
@@ -308,8 +308,8 @@ function renderAmazonVolume(platform,dates){
  const lastDate=Object.keys(history).filter(date=>date<=DATA.date&&amazonVolume(history[date],date)).sort().pop();
  const last=lastDate&&amazonVolume(history[lastDate],lastDate);
  const priorDate=lastDate&&previousWeekday(lastDate);
- const prior=priorDate&&amazonVolume(history[priorDate],priorDate);
- $('amazon-volume-date').textContent=last?'Verified '+fmtDate(lastDate)+(prior?' · Changes since '+fmtDate(priorDate):''):'No verified shared-pool totals available.';
+ const prior=lastDate===DATA.date&&priorDate&&amazonVolume(history[priorDate],priorDate);
+ $('amazon-volume-date').textContent=last?'Verified '+fmtDate(lastDate)+(prior?' · Changes since '+fmtDate(priorDate):lastDate!==DATA.date?' · Current counts unavailable':''):'No verified shared-pool totals available.';
  $('amazon-volume-totals').innerHTML=series.map(s=>{
   const delta=last&&prior?last[s.key]-prior[s.key]:null;
   return '<div><span class="volume-series-label"><i style="background:'+s.colour+'"></i>'+s.label+'</span><strong>'+ (last?last[s.key]:'—')+'</strong>'+(delta===null?'':'<small>'+(delta>0?'+':'')+delta+'</small>')+'</div>';
