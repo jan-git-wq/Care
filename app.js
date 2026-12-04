@@ -99,7 +99,7 @@ function amazonDistributionTable(amazon){
  const negative=rows.filter(r=>r.star<=2).reduce((sum,r)=>sum+r.only,0);
  const body=rows.map(r=>'<tr><th scope="row">'+r.star+' ★</th><td>'+r.share+'%</td><td>'+r.reviews+'</td><td>'+r.only+'</td><td>'+ (r.reviews+r.only)+'</td></tr>').join('');
  const takeaway=ratingOnly?'<p><strong>Estimated low ratings.</strong> '+negative+' of the '+ratingOnly+' ratings without a written review fall at one or two stars in this estimate.</p>':'';
- return '<h3>Amazon.de · Estimated overall rating distribution</h3><p class="footnote">SCD861/26 and SCD871/26 share this rating pool.</p><div class="table-scroll"><table aria-label="Estimated Amazon rating distribution"><thead><tr><th scope="col">Star rating</th><th scope="col">Amazon share</th><th scope="col">Written reviews</th><th scope="col">Ratings only (est.)</th><th scope="col">Total (est.)</th></tr></thead><tbody>'+body+'</tbody><tfoot><tr><th scope="row">Total</th><td>—</td><td>'+written+'</td><td>'+ratingOnly+'</td><td>'+count+'</td></tr><tr><th scope="row">Average / 5</th><td>—</td><td>'+average(reviewPoints,written)+'</td><td>'+average(onlyPoints,ratingOnly)+'</td><td>'+average(reviewPoints+onlyPoints,count)+'</td></tr></tfoot></table></div>'+takeaway+'<p class="footnote">The written-review counts come from Amazon’s review pages. We allocate the remaining ratings to fit Amazon’s displayed percentages as closely as possible while preserving those counts. The averages in the table are arithmetic means. Amazon displays a weighted score of '+amazon.rating+'/5.</p>';
+ return '<h3>Amazon.de · Estimated overall rating distribution</h3><p class="footnote">SCD861/26 and SCD871/26 share this rating pool.</p><div class="table-scroll"><table aria-label="Estimated Amazon rating distribution"><thead><tr><th scope="col">Star rating</th><th scope="col">Amazon share</th><th scope="col">Written reviews</th><th scope="col">Ratings only (est.)</th><th scope="col">Total (est.)</th></tr></thead><tbody>'+body+'</tbody><tfoot><tr><th scope="row">Total</th><td>—</td><td>'+written+'</td><td>'+ratingOnly+'</td><td>'+count+'</td></tr><tr><th scope="row">Average / 5</th><td>—</td><td>'+average(reviewPoints,written)+'</td><td>'+average(onlyPoints,ratingOnly)+'</td><td>'+average(reviewPoints+onlyPoints,count)+'</td></tr></tfoot></table></div>'+takeaway+'<p class="footnote">The written-review counts come from Amazon’s review pages. We allocate the remaining ratings to fit Amazon’s displayed percentages as closely as possible while preserving those counts. The averages in the table are arithmetic means. Amazon displayed '+amazon.rating+'/5 on '+fmtDate(amazon.date)+'.</p>';
 }
 
 function renderPartialChanges(changes,selected){
@@ -137,7 +137,8 @@ function renderPartialChanges(changes,selected){
  }
  if(amazon && selected==='Amazon.de'){
   $('daily-changes').innerHTML=amazonDistributionTable(amazon);
-  $('change-summary').textContent=amazon.rating+'/5 on Amazon.de · '+amazon.rating_count+' global ratings · last verified '+fmtDate(amazon.date);
+  const observation=reportedScore(DATA.check,selected);
+  $('change-summary').textContent=(observation?observation.rating.toFixed(1)+'/5 · '+scoreCredit(observation)+'. ':'')+'Distribution at '+fmtDate(amazon.date)+' · '+amazon.rating_count+' ratings · '+amazon.rating+'/5';
   $('change-note').textContent=(selected==='all'?'Exact combined counts by star are unavailable across the three storefronts. ':'')+(amazon.date===DATA.date&&amazon.previous_written_by_star?'Amazon written-review changes since '+fmtDate(changes.yesterday)+' (5★ to 1★): '+[5,4,3,2,1].map(s=>signed(amazon.written_by_star[s]-amazon.previous_written_by_star[s])).join(', ')+'. All-rating changes by star are unavailable.':'Amazon star changes since '+fmtDate(changes.yesterday)+' are unavailable.');
   return;
  }
@@ -186,7 +187,8 @@ function ratingTrend(data,platform,range='week'){
   const daily=data.check_history?.[date];
   if(daily?.amazon_cached && daily.overall?.current_available===false){
    const p=daily.platforms[platform],fresh=p&&!p.cached;
-   points.push({date,stars:null,total:fresh?p.rating_count:null,average:null,knownStarCount:null,unknownStarCount:null,reported:fresh?[{platform,average:p.rating,count:p.rating_count}]:[],cached:[],starCached:[],estimated:false,coverageChanged,scope:active});
+   const observation=reportedScore(daily,platform);
+   points.push({date,stars:null,total:fresh?p.rating_count:null,average:null,knownStarCount:null,unknownStarCount:null,reported:observation?[{...observation,platform,average:observation.rating}]:fresh?[{platform,average:p.rating,count:p.rating_count}]:[],cached:[],starCached:[],estimated:false,coverageChanged,scope:active});
    continue;
   }
   const screenshot=data.check_history?.[date]?.amazon_screenshot;
@@ -283,6 +285,20 @@ function trendLineChart(points,series,{title,average=false,unit='Rating count',c
  if(!series.some(s=>points.some(p=>s.value(p)!==null)))svg+='<text class="trend-axis" x="'+width/2+'" y="'+height/2+'" text-anchor="middle">No comparable ratings available</text>';
  return svg+'</svg>';
 }
+function reportedScore(check,platform){
+ const observation=check?.platforms?.[platform]?.score_observation;
+ return observation?.date===check?.date && Number.isFinite(observation?.rating)?observation:null;
+}
+
+function scoreCredit(observation){
+ return 'User-reported '+fmtDate(observation.date);
+}
+
+function reportedCountLabel(report){
+ if(report.source==='user')return scoreCredit(report);
+ return report.count+(report.platform==='Philips.de'?' reviews':' ratings');
+}
+
 function amazonVolume(check,date){
  const live=check?.amazon_live;
  const platform=check?.platforms?.['Amazon.de'];
@@ -333,11 +349,11 @@ function renderTrend(){
    bridgeDescription:platform==='all'?'Combined average switches to '+name+' only':'Individual-star average switches to the rounded platform score',
    value:p=>p.reported.find(r=>r.platform===name)?.average??null,
    labelValue:value=>value.toFixed(1)+'†',
-   tooltip:(p,value)=>fmtDate(p.date)+' · '+name+' reported score: '+value.toFixed(1)+'/5 · '+p.reported.find(r=>r.platform===name).count+(name==='Philips.de'?' reviews':' ratings')+' · rounded platform score; not a combined average'
+   tooltip:(p,value)=>fmtDate(p.date)+' · '+name+' reported score: '+value.toFixed(1)+'/5 · '+reportedCountLabel(p.reported.find(r=>r.platform===name))+' · rounded platform score; not a combined average'
   }))];
  $('average-trend').innerHTML=trendLineChart(trend.points,averageSeries,{title:'Average rating over time, with separately labelled available platform scores',average:true});
  const latest=trend.points[trend.points.length-1],fresh=latest?.reported||[];
- const details=fresh.map(r=>r.platform+' '+r.average.toFixed(1)+'/5 · '+r.count+(r.platform==='Philips.de'?' reviews':' ratings')).join('; ');
+ const details=fresh.map(r=>r.platform+' '+r.average.toFixed(1)+'/5 · '+reportedCountLabel(r)).join('; ');
  $('average-status').innerHTML=fresh.length?'<strong>'+fmtDate(latest.date)+' · '+esc(details)+'</strong><span>† Amber point = reported platform score'+(platform==='all'?'; the combined average is unavailable.':'; individual-star average unavailable.')+' Historical green points use known individual stars. The dashed amber link connects the previous weekday; its rating basis changes, so it is not a like-for-like trend.</span>':
   latest?.average!==null&&latest?.average!==undefined?'<strong>'+fmtDate(latest.date)+' · '+latest.average.toFixed(2)+'/5'+(latest.estimated?' estimated':'')+'</strong><span>'+(latest.estimated?'Weighted estimate across '+latest.total+' ratings using rounded platform scores. Estimates use a different calculation from earlier exact means; missing weekday snapshots remain gaps.':'Average of known individual stars.'+(latest.coverageChanged?' ‡ Coverage expanded today; this is not a like-for-like change from the preceding point.':''))+'</span>':
   '<strong>'+fmtDate(DATA.date)+' · Current average unavailable</strong><span>The source did not provide enough current rating data. Earlier points retain their original dates.</span>';
@@ -414,6 +430,8 @@ function render(){
  ['Total written reviews',writtenCount??'Unavailable','',n+' unique reviews analysed for themes'+(Number.isInteger(ratingCount)?' · '+ratingCount+' ratings':'')+countDate],
  ['Known ratings of 4–5 stars',rated.length?Math.round(high/rated.length*100)+'%':'Unavailable','',rated.length?high+' of '+rated.length+' known ratings'+(partialRefresh&&!completeCovered?' · verification dates vary; incomplete current coverage':' · verified '+fmtDate(DATA.date)):'No ratings'],
  ['Promotion / Vine',n?Math.round(incentivized/n*100)+'%':'Unavailable','',n?incentivized+' of '+n+' captured texts labelled; '+rewarded+' separate review-reward disclosures':'No written reviews']];
+ const observation=reportedScore(DATA.check,selected);
+ if(observation)metrics[0]=['Displayed platform rating',observation.rating.toFixed(1),' / 5',scoreCredit(observation)];
  $('overview').innerHTML=metrics.map(([l,v,s,note])=>`<article class="metric"><div class="metric-label">${l==='Combined rating'&&!total?'Platform rating':l}</div><div class="metric-value">${v==='Unavailable'?'<span class="unavailable-value">Unavailable</span>':v}<small>${s}</small></div><div class="metric-note">${note}</div></article>`).join('');
  const changes=dailyChanges(DATA,$('platform').value);
  renderChanges(changes,selected);
@@ -453,8 +471,9 @@ if(DATA.check.amazon_live||DATA.check.amazon_cached){
  const platformNames=['Amazon.de','bol.com','Philips.de'];
  const rows=platformNames.map(name=>{
   const p=DATA.check.platforms[name];
-  const score=Number.isFinite(p.rating)?p.rating.toFixed(1)+'/5':'Unavailable';
-  return '<tr><th scope="row">'+esc(name)+'<small>'+fmtDate(p.last_verified)+(p.cached?' · cached':' · verified')+'</small></th><td>'+score+'</td><td>'+(p.rating_count??'Unavailable')+'</td><td>'+(p.written_count??'Unavailable')+'</td></tr>';
+  const observation=reportedScore(DATA.check,name);
+  const score=observation?observation.rating.toFixed(1)+'/5<small>'+scoreCredit(observation)+'</small>':Number.isFinite(p.rating)?p.rating.toFixed(1)+'/5':'Unavailable';
+  return '<tr><th scope="row">'+esc(name)+'<small>Counts · '+fmtDate(p.last_verified)+(p.cached?' · cached':' · verified')+'</small></th><td>'+score+'</td><td>'+(p.rating_count??'Unavailable')+'</td><td>'+(p.written_count??'Unavailable')+'</td></tr>';
  }).join('');
  const bolStars=DATA.ratingHistory[DATA.date]?.['bol.com']?.reported_star_counts;
  const bolNote=bolStars?'<p class="footnote">bol.com review counts by star · '+[5,4,3,2,1].map(star=>star+'★ '+bolStars[star]).join(' · ')+'</p>':'';
@@ -481,7 +500,7 @@ $('evidence').addEventListener('click',e=>{if(e.target===$('evidence')){const r=
 
 $('update-notice').textContent=fmtDate(DATA.date)+': '+DATA.check.comparison_scope+' '+(DATA.check.overall.current_available?(DATA.check.overall.estimated?'Estimated combined mean ':'Combined mean '):'Last verified combined mean ('+fmtDate(DATA.check.overall.last_verified||DATA.check.last_complete_date)+'): ')+DATA.check.overall.rating.toFixed(2)+'/5. '+DATA.check.new_content;
 $('method-scope').innerHTML='<b>Scope.</b> German and Dutch storefronts below. '+['B0HBRDDJWG','B0HBRLCWQ6'].map((pool,i)=>{const rows=DATA.reviews.filter(r=>r.pool_id===pool);const countries=Object.entries(rows.reduce((a,r)=>(a[r.country||'Unknown']=(a[r.country||'Unknown']||0)+1,a),{})).map(([country,n])=>n+' '+country).join(', ');return 'Amazon SCD'+(i?'861':'871')+': '+rows.length+' unique texts analysed ('+esc(countries)+').';}).join(' ')+' Philips: '+(DATA.check.platforms['Philips.de'].written_count??'current written count unavailable')+' in the shared pool; '+DATA.reviews.filter(r=>r.platform==='Philips.de').length+' retained texts have verified SCD871 labels. bol shared pool (counted once): '+DATA.check.platforms['bol.com'].rating_count+' ratings across both verified listings.';
-$('method-score').innerHTML='<b>Overall score.</b> '+esc(DATA.check.overall.reason)+' Amazon’s '+(DATA.check.platforms['Amazon.de'].cached?'last verified ('+fmtDate(DATA.check.platforms['Amazon.de'].last_verified)+') ':'')+'platform score is '+DATA.check.platforms['Amazon.de'].rating.toFixed(2)+'/5; Amazon displays a shared '+DATA.check.sources_checked.amazon.shared_rating+'/5 from '+DATA.check.sources_checked.amazon.shared_count+' ratings; '+DATA.check.platforms['Amazon.de'].written_count+(retainedSample?' written reviews were reported at that check. SKU cards show':' written reviews are currently reported. SKU cards show')+' calculated means from explicitly variant-labelled readable texts. Platform scores can use different weighting from an arithmetic mean. '+DATA.reviews.filter(r=>r.incentive).length+' of '+DATA.reviews.length+' reviews are promotional/Vine; '+DATA.reviews.filter(r=>r.purchase_label==='Verified Purchase').length+' are labelled Verified Purchase; '+DATA.reviews.filter(r=>r.reward_label).length+' of those disclose bol Select-point rewards. Purchase labels and review rewards are separate from free-product/Vine evidence.';
+$('method-score').innerHTML='<b>Overall score.</b> '+esc(DATA.check.overall.reason)+' Amazon’s '+(DATA.check.platforms['Amazon.de'].cached?'last verified ('+fmtDate(DATA.check.platforms['Amazon.de'].last_verified)+') ':'')+'platform score is '+DATA.check.platforms['Amazon.de'].rating.toFixed(2)+'/5; Amazon displayed a shared '+DATA.check.sources_checked.amazon.shared_rating+'/5 from '+DATA.check.sources_checked.amazon.shared_count+' ratings; '+DATA.check.platforms['Amazon.de'].written_count+(retainedSample?' written reviews were reported at that check. SKU cards show':' written reviews are currently reported. SKU cards show')+' calculated means from explicitly variant-labelled readable texts. Platform scores can use different weighting from an arithmetic mean. '+DATA.reviews.filter(r=>r.incentive).length+' of '+DATA.reviews.length+' reviews are promotional/Vine; '+DATA.reviews.filter(r=>r.purchase_label==='Verified Purchase').length+' are labelled Verified Purchase; '+DATA.reviews.filter(r=>r.reward_label).length+' of those disclose bol Select-point rewards. Purchase labels and review rewards are separate from free-product/Vine evidence.';
 $('method-freshness').innerHTML='<b>Freshness.</b> '+(DATA.check.amazon_live?'Amazon checked '+DATA.check.checked_at_hong_kong.slice(0,16).replace('T',' ')+' HKT. Philips checked ':'Collected ')+esc((DATA.check.check_time_by_platform?.Philips||DATA.check.checked_at_hong_kong).slice(0,19).replace('T',' '))+' HKT. '+esc(DATA.check.comparison_scope)+' Newly observed is a change in captured IDs, not proof of reviews posted during the last day. Earlier counts are never inferred from posting dates. '+esc(DATA.check.identity_audit?.text_edits||'')+' Research starts at 09:00 Asia/Hong_Kong Monday–Friday while this computer and Codex are running. Friday connects to Monday; weekend review texts remain included.';
 
 document.querySelectorAll('nav a').forEach(a=>a.addEventListener('click',()=>{document.querySelectorAll('nav a').forEach(x=>x.classList.remove('active'));a.classList.add('active')}));
