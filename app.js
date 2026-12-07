@@ -188,7 +188,7 @@ function ratingTrend(data,platform,range='week'){
   if(daily?.amazon_cached && daily.overall?.current_available===false){
    const p=daily.platforms[platform],fresh=p&&!p.cached;
    const observation=reportedScore(daily,platform);
-   points.push({date,stars:null,total:fresh?p.rating_count:null,average:null,knownStarCount:null,unknownStarCount:null,reported:observation?[{...observation,platform,average:observation.rating}]:fresh?[{platform,average:p.rating,count:p.rating_count}]:[],cached:[],starCached:[],estimated:false,coverageChanged,scope:active});
+   points.push({date,stars:null,total:fresh?p.rating_count:null,average:null,knownStarCount:null,unknownStarCount:null,reported:observation?.date===date?[{...observation,platform,average:observation.rating}]:fresh?[{platform,average:p.rating,count:p.rating_count}]:[],cached:[],starCached:[],estimated:false,coverageChanged,scope:active});
    continue;
   }
   const screenshot=data.check_history?.[date]?.amazon_screenshot;
@@ -287,7 +287,8 @@ function trendLineChart(points,series,{title,average=false,unit='Rating count',c
 }
 function reportedScore(check,platform){
  const observation=check?.platforms?.[platform]?.score_observation;
- return observation?.date===check?.date && Number.isFinite(observation?.rating)?observation:null;
+ if(!Number.isFinite(observation?.rating) || observation.date>check.date || observation.date<check.platforms[platform].last_verified)return null;
+ return observation;
 }
 
 function scoreCredit(observation){
